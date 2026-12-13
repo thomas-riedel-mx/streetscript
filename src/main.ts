@@ -3,8 +3,9 @@ import '@fontsource/barlow-condensed/600.css';
 import './style.css';
 import { bboxAround } from './core/geom';
 import { MapData, parseOverpass } from './core/overpass';
-import { mapAspect, renderPoster, RenderStats, THEMES, Theme } from './core/render';
+import { mapAspect, mapRect, minRankFor, renderPoster, RenderStats, THEMES, Theme } from './core/render';
 import { FontSet } from './core/text';
+import { findCached, saveCached } from './cache';
 import { loadFonts } from './fonts';
 import { fetchMapData, PlaceHit, searchPlace } from './services';
 
@@ -17,13 +18,15 @@ interface State {
   data: MapData | null;
   /** the area the loaded data covers, so that changing letters or colours needs no new download */
   dataWidthM: number;
+  /** the smallest street class the loaded data contains */
+  dataMinRank: number;
   theme: Theme;
   svg: string;
 }
 
 const DEMO = { lon: 7.4245, lat: 43.7385, widthM: 2900, title: 'Monaco', sea: 'Mer Méditerranée' };
 
-const state: State = { lon: DEMO.lon, lat: DEMO.lat, widthM: DEMO.widthM, data: null, dataWidthM: 0, theme: THEMES[0], svg: '' };
+const state: State = { lon: DEMO.lon, lat: DEMO.lat, widthM: DEMO.widthM, data: null, dataWidthM: 0, dataMinRank: 1, theme: THEMES[0], svg: '' };
 let fonts: FontSet;
 
 const poster = $('poster');
@@ -43,6 +46,12 @@ function say(text: string, error = false) {
 function coords(lat: number, lon: number): string {
   const f = (v: number, pos: string, neg: string) => `${Math.abs(v).toFixed(4)}° ${v >= 0 ? pos : neg}`;
   return `${f(lat, 'N', 'S')} · ${f(lon, 'E', 'W')}`;
+}
+
+/** The smallest street class needed for an area of this width with the chosen detail setting. */
+function neededRank(widthM: number): number {
+  const r = mapRect();
+  return minRankFor(widthM / (r.x1 - r.x0), Number(detail.value));
 }
 
 function describe(s: RenderStats): string {
@@ -83,6 +92,7 @@ async function loadDemo() {
     state.lat = DEMO.lat;
     state.widthM = DEMO.widthM;
     state.dataWidthM = 6000; // the demo file covers the whole principality and its neighbours
+    state.dataMinRank = 1;
     width.value = String(DEMO.widthM);
     title.value = DEMO.title;
     subtitle.value = coords(DEMO.lat, DEMO.lon);
@@ -103,14 +113,27 @@ async function loadPlace() {
   const drawButton = $<HTMLButtonElement>('draw');
   state.widthM = Number(width.value);
   const bbox = bboxAround(state.lon, state.lat, state.widthM, mapAspect());
-  say('Fetching the streets from OpenStreetMap … this can take up to half a minute.');
+  const rank = neededRank(state.widthM);
   poster.classList.add('busy');
   drawButton.disabled = true;
   try {
-    const json = await fetchMapData(bbox, running.signal);
-    state.data = parseOverpass(json as never);
+    const cached = await findCached(state.lon, state.lat, state.widthM, rank);
+    if (cached) {
+      state.data = cached.data;
+      state.dataWidthM = cached.widthM;
+      state.dataMinRank = cached.minRank;
+      draw();
+      say(status.textContent + ' Loaded from this browser, no download needed.');
+      return;
+    }
+    say('Fetching the streets from OpenStreetMap … the public map servers usually need 10 to 40 seconds.');
+    const answer = await fetchMapData(bbox, rank, running.signal);
+    state.data = parseOverpass(answer.json as never);
     state.dataWidthM = state.widthM;
+    state.dataMinRank = rank;
+    void saveCached(state.lon, state.lat, state.widthM, rank, state.data);
     draw();
+    say(status.textContent + ` Fetched in ${(answer.ms / 1000).toFixed(0)} s from ${answer.server}.`);
   } catch (err) {
     if ((err as Error).name !== 'AbortError')
       say('The map data could not be fetched (' + (err as Error).message + '). The public map servers are sometimes busy; please try again in a moment.', true);
@@ -233,17 +256,20 @@ async function start() {
     syncOutputs();
     // zooming in needs no new data; zooming out beyond what is loaded does
     const w = Number(width.value);
-    if (state.data && w <= state.dataWidthM) {
+    if (state.data && w <= state.dataWidthM && neededRank(w) >= state.dataMinRank) {
       state.widthM = w;
       draw();
-    } else say('Press “Draw this place” to fetch the larger area.');
+    } else say(w > state.dataWidthM ? 'Press “Draw this place” to fetch the larger area.' : 'Press “Draw this place” to fetch the small streets for this close-up.');
   });
   scale.addEventListener('input', () => {
     syncOutputs();
     draw();
   });
   for (const el of [title, subtitle, sea]) el.addEventListener('input', () => draw());
-  detail.addEventListener('change', () => draw());
+  detail.addEventListener('change', () => {
+    if (state.data && neededRank(state.widthM) < state.dataMinRank) say('Press “Draw this place” to fetch the smaller streets.');
+    else draw();
+  });
 
   await loadDemo();
 }

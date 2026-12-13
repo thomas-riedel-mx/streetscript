@@ -339,8 +339,14 @@ export function readableParts(pts: P[], sharpDeg = 78): P[][] {
   let state = 0; // +1 reads rightwards, -1 leftwards, 0 unknown
   let prevDir: P | null = null;
   const cosSharp = Math.cos((sharpDeg * Math.PI) / 180);
+  // the state above only decides where to split; the direction of a part follows its whole course
   const flush = () => {
-    if (cur.length > 1) parts.push(state < 0 ? cur.slice().reverse() : cur);
+    if (cur.length < 2) return;
+    const a = cur[0];
+    const b = cur[cur.length - 1];
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const sign = d > 1e-9 ? readingSign([(b[0] - a[0]) / d, (b[1] - a[1]) / d]) : state;
+    parts.push(sign < 0 ? cur.slice().reverse() : cur);
   };
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];

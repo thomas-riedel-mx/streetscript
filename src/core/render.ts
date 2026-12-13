@@ -111,6 +111,12 @@ export interface RenderStats {
   streetRuns: number;
   skippedShort: number;
   duplicates: number;
+  /** names left out because a bigger street already fills the space */
+  crowded: number;
+  /** runs that were set smaller to fit between their neighbours */
+  shrunk: number;
+  dottedRuns: number;
+  landmarks: number;
   areas: number;
   seaPolygons: number;
   characters: number;
@@ -126,11 +132,12 @@ export function mapAspect(width = POSTER.width, height = POSTER.height): number 
   return (r.x1 - r.x0) / (r.y1 - r.y0);
 }
 
-const RANK_SIZE: Record<number, number> = { 9: 15, 8: 13, 7: 11, 6: 9.4, 5: 7.6, 4: 6.6, 3: 5.4, 2: 4.8, 1: 4.4 };
+const RANK_SIZE: Record<number, number> = { 9: 14.5, 8: 13, 7: 11, 6: 9.2, 5: 7.4, 4: 6.4, 3: 5.2, 2: 4.6, 1: 4.2 };
 const SEP = ' · ';
 const fmt = (n: number) => (Math.round(n * 100) / 100).toString();
 
-function minRankFor(mpu: number, detail: number): number {
+/** The smallest street class that is drawn at a given scale (1 = footpaths … 9 = motorways). */
+export function minRankFor(mpu: number, detail: number): number {
   let r: number;
   if (mpu < 3.6) r = 1;
   else if (mpu < 5.5) r = 3;
@@ -183,8 +190,8 @@ function fitName(name: string, L: number, size: number, weight: number, fonts: F
     }
     const text = Array(n).fill(up).join(SEP);
     const natural = n * w1 + (n - 1) * wsep;
-    if (ratio > 1.42) {
-      const textLength = natural * 1.42;
+    if (ratio > 1.34) {
+      const textLength = natural * 1.34;
       return { text, textLength, startOffset: (L - textLength) / 2, squeeze: false, size: fs };
     }
     const padNow = fs * 0.9;
@@ -286,6 +293,69 @@ function areaRows(
   return { svg, chars };
 }
 
+/** Remembers where text already runs, so that later text can keep out of its way. */
+interface Mark {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  hw: number;
+  owner: number;
+}
+class Occupancy {
+  private cells = new Map<number, Mark[]>();
+  private readonly cell = 12;
+  private static walk(line: P[], step: number, fn: (x: number, y: number, dx: number, dy: number) => void) {
+    let carry = step / 2;
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1];
+      const b = line[i];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-9) continue;
+      const dx = (b[0] - a[0]) / len;
+      const dy = (b[1] - a[1]) / len;
+      let d = carry;
+      for (; d <= len; d += step) fn(a[0] + dx * d, a[1] + dy * d, dx, dy);
+      carry = d - len;
+    }
+  }
+  private put(m: Mark) {
+    const k = Math.floor(m.x / this.cell) * 100003 + Math.floor(m.y / this.cell);
+    const list = this.cells.get(k);
+    if (list) list.push(m);
+    else this.cells.set(k, [m]);
+  }
+  private some(x: number, y: number, reach: number, test: (m: Mark, d: number) => boolean): boolean {
+    const c0 = Math.floor((x - reach) / this.cell);
+    const c1 = Math.floor((x + reach) / this.cell);
+    const r0 = Math.floor((y - reach) / this.cell);
+    const r1 = Math.floor((y + reach) / this.cell);
+    for (let c = c0; c <= c1; c++)
+      for (let r = r0; r <= r1; r++) {
+        const list = this.cells.get(c * 100003 + r);
+        if (!list) continue;
+        for (const m of list) if (test(m, Math.hypot(m.x - x, m.y - y))) return true;
+      }
+    return false;
+  }
+  addLine(line: P[], hw: number, owner: number) {
+    Occupancy.walk(line, Math.max(1.5, hw * 0.9), (x, y, dx, dy) => this.put({ x, y, dx, dy, hw, owner }));
+  }
+  /** Share of a line that would run alongside text that is already there. Crossings do not count. */
+  parallelShare(line: P[], hw: number): number {
+    let n = 0;
+    let hit = 0;
+    Occupancy.walk(line, Math.max(1.5, hw), (x, y, dx, dy) => {
+      n++;
+      if (this.some(x, y, hw + 10, (m, d) => d < (hw + m.hw) * 0.85 && Math.abs(dx * m.dx + dy * m.dy) > 0.72)) hit++;
+    });
+    return n ? hit / n : 0;
+  }
+  blocked(x: number, y: number, r: number): boolean {
+    return this.some(x, y, r + 10, (m, d) => d < m.hw + r);
+  }
+}
+
 export function renderPoster(data: MapData, o: RenderOptions): { svg: string; stats: RenderStats } {
   const W = o.width ?? POSTER.width;
   const H = o.height ?? POSTER.height;
@@ -295,7 +365,7 @@ export function renderPoster(data: MapData, o: RenderOptions): { svg: string; st
   const fonts = o.fonts;
   const textScale = (o.textScale ?? 1) * Math.max(0.8, Math.min(1.35, Math.pow(3.2 / proj.mpu, 0.35)));
   const minRank = minRankFor(proj.mpu, o.detail ?? 0);
-  const stats: RenderStats = { mpu: proj.mpu, streetNames: 0, streetRuns: 0, skippedShort: 0, duplicates: 0, areas: 0, seaPolygons: 0, characters: 0 };
+  const stats: RenderStats = { mpu: proj.mpu, streetNames: 0, streetRuns: 0, skippedShort: 0, duplicates: 0, crowded: 0, shrunk: 0, dottedRuns: 0, landmarks: 0, areas: 0, seaPolygons: 0, characters: 0 };
   const defs: string[] = [];
   const layers: string[] = [];
   let nextId = 0;
@@ -368,26 +438,59 @@ export function renderPoster(data: MapData, o: RenderOptions): { svg: string; st
     }
   }
 
+  // ---- district names: large and pale, underneath the streets ---------------------------------
+  if (o.showPlaces !== false) {
+    const placeSize: Record<string, number> = { town: 40, village: 30, suburb: 28, quarter: 23, neighbourhood: 20 };
+    const boxes: Rect[] = [];
+    const sorted = data.places.filter((p) => placeSize[p.kind]).sort((a, b) => placeSize[b.kind] - placeSize[a.kind]);
+    for (const p of sorted) {
+      const size = placeSize[p.kind];
+      const [x, y] = proj.f(p.ll);
+      if (x < rect.x0 + 30 || x > rect.x1 - 30 || y < rect.y0 + 20 || y > rect.y1 - 20) continue;
+      const label = p.name.toLocaleUpperCase();
+      const w = fonts.measure(label, 600, size, 0.3);
+      const box: Rect = { x0: x - w / 2, x1: x + w / 2, y0: y - size * 0.6, y1: y + size * 0.6 };
+      if (boxes.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0)) continue;
+      boxes.push(box);
+      layers.push(
+        `<text x="${fmt(x)}" y="${fmt(y + size * 0.35)}" text-anchor="middle" font-size="${size}" font-weight="600" letter-spacing="${fmt(
+          size * 0.3,
+        )}" fill="${t.accent}" opacity="0.2">${escapeXml(label)}</text>`,
+      );
+    }
+  }
+
   // ---- streets ---------------------------------------------------------------------------------
   // One group per street name. Its class is the one that covers most of its length.
   const groups = new Map<string, { name: string; tunnel: boolean; segs: P[][]; byRank: Map<number, number> }>();
+  const unnamed = new Map<number, P[][]>();
   for (const r of data.roads) {
-    if (!r.name) continue;
+    if (!r.name) {
+      if (!r.tunnel && r.rank >= Math.max(minRank, 4) && !r.cls.endsWith('_link')) (unnamed.get(r.rank) ?? unnamed.set(r.rank, []).get(r.rank)!).push(r.pts);
+      continue;
+    }
     const key = r.name + (r.tunnel ? '|tunnel' : '');
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { name: r.name, tunnel: r.tunnel, segs: [], byRank: new Map() }));
     g.segs.push(r.pts);
     g.byRank.set(r.rank, (g.byRank.get(r.rank) ?? 0) + polylineLength(r.pts));
   }
-  const runs: Run[] = [];
-  const namesDrawn = new Set<string>();
+  interface Candidate {
+    name: string;
+    part: P[];
+    rank: number;
+    tunnel: boolean;
+    size: number;
+    weight: number;
+    length: number;
+  }
+  const candidates: Candidate[] = [];
   for (const g of groups.values()) {
     let rank = 1;
     let most = -1;
     for (const [rk, len] of g.byRank) if (len > most || (len === most && rk > rank)) [rank, most] = [rk, len];
     if (rank < minRank) continue;
-    const tunnel = g.tunnel;
-    const size = (RANK_SIZE[rank] ?? 5) * textScale * (tunnel ? 0.8 : 1);
+    const size = (RANK_SIZE[rank] ?? 5) * textScale * (g.tunnel ? 0.8 : 1);
     const weight = rank >= 6 ? 600 : 500;
     const parts: P[][] = [];
     for (const chain of stitchStreet(g.segs))
@@ -395,27 +498,82 @@ export function renderPoster(data: MapData, o: RenderOptions): { svg: string; st
     parts.sort((a, b) => polylineLength(b) - polylineLength(a));
     const kept: P[][] = [];
     for (const part of parts) {
-      if (polylineLength(part) < size * 2.2) {
+      const length = polylineLength(part);
+      if (length < size * 2.2) {
         stats.skippedShort++;
         continue;
       }
       // the second carriageway of a divided road would print the name twice, on top of itself
-      const near = samplePoints(part, 5).filter((q) => kept.some((k) => distToLine(q, k) < size * 1.7)).length;
+      const near = samplePoints(part, 5).filter((q) => kept.some((k) => distToLine(q, k) < size * 2.2)).length;
       if (near >= 4) {
         stats.duplicates++;
         continue;
       }
-      const { d, length } = roundedPath(part, size * 2.6);
-      const fit = fitName(g.name, length, size, weight, fonts);
-      if (!fit) {
-        stats.skippedShort++;
-        continue;
-      }
       kept.push(part);
-      runs.push({ d, fit, rank, tunnel, length });
-      namesDrawn.add(g.name);
+      candidates.push({ name: g.name, part, rank, tunnel: g.tunnel, size, weight, length });
     }
   }
+  // Place the biggest streets first. A smaller street that would run alongside text that is already
+  // there is set smaller, and left out if even that does not fit. Crossings are fine: they weave.
+  candidates.sort((a, b) => Number(a.tunnel) - Number(b.tunnel) || b.rank - a.rank || b.length - a.length);
+  const occ = new Occupancy();
+  const occTunnel = new Occupancy();
+  const runs: Run[] = [];
+  const namesDrawn = new Set<string>();
+  let owner = 0;
+  for (const c of candidates) {
+    let placed = false;
+    let tooShort = false;
+    // tunnels keep out of each other's way, but streets above ground ignore them
+    const field = c.tunnel ? occTunnel : occ;
+    for (const k of [1, 0.8, 0.66]) {
+      const size = c.size * k;
+      if (field.parallelShare(c.part, size * 0.56) > 0.22) continue;
+      const { d, length } = roundedPath(c.part, size * 2.6);
+      const fit = fitName(c.name, length, size, c.weight, fonts);
+      if (!fit) {
+        tooShort = true;
+        break;
+      }
+      field.addLine(c.part, fit.size * 0.56, ++owner);
+      if (k < 1) stats.shrunk++;
+      runs.push({ d, fit, rank: c.rank, tunnel: c.tunnel, length });
+      namesDrawn.add(c.name);
+      placed = true;
+      break;
+    }
+    if (!placed) {
+      if (tooShort) stats.skippedShort++;
+      else stats.crowded++;
+    }
+  }
+
+  // Streets without a name are still part of the town: they become a row of dots (type, not a line).
+  const dotted: string[] = [];
+  for (const [rank, segs] of [...unnamed].sort((a, b) => b[0] - a[0])) {
+    const size = (RANK_SIZE[rank] ?? 5) * textScale * 0.62;
+    const parts: P[][] = [];
+    for (const chain of stitchStreet(segs))
+      for (const piece of clipPolyline(chain.map(proj.f), rect)) for (const part of readableParts(simplify(piece, 0.7), 100)) parts.push(part);
+    parts.sort((a, b) => polylineLength(b) - polylineLength(a));
+    for (const part of parts) {
+      if (polylineLength(part) < size * 5) continue;
+      if (occ.parallelShare(part, size * 0.5) > 0.06) continue;
+      const { d, length } = roundedPath(part, size * 3);
+      const n = Math.max(3, Math.round(length / (size * 1.05)));
+      const pid = id('u');
+      defs.push(`<path id="${pid}" d="${d}"/>`);
+      dotted.push(
+        `<text font-size="${fmt(size * 1.7)}" dy="${fmt(size * 0.55)}"><textPath href="#${pid}" startOffset="${fmt(size * 0.5)}" textLength="${fmt(
+          length - size,
+        )}" lengthAdjust="spacing">${Array(n).fill('·').join(' ')}</textPath></text>`,
+      );
+      occ.addLine(part, size * 0.5, ++owner);
+      stats.dottedRuns++;
+    }
+  }
+  if (dotted.length) layers.push(`<g font-weight="600" fill="${t.inkMinor}" opacity="0.7">${dotted.join('')}</g>`);
+
   // tunnels lie underneath everything; then small streets first so that big ones cut through them
   runs.sort((a, b) => Number(b.tunnel) - Number(a.tunnel) || a.rank - b.rank || a.length - b.length);
   const colourOf = (rank: number) => (rank >= 7 ? t.inkMajor : rank >= 5 ? t.inkMid : t.inkMinor);
@@ -437,19 +595,50 @@ export function renderPoster(data: MapData, o: RenderOptions): { svg: string; st
   stats.streetRuns = runs.length;
   stats.streetNames = namesDrawn.size;
 
-  // ---- district names --------------------------------------------------------------------------
-  if (o.showPlaces !== false) {
-    const placeSize: Record<string, number> = { town: 17, village: 13, suburb: 13, quarter: 11, neighbourhood: 10 };
-    for (const p of data.places) {
-      const size = placeSize[p.kind];
-      if (!size) continue;
-      const [x, y] = proj.f(p.ll);
-      if (x < rect.x0 + 40 || x > rect.x1 - 40 || y < rect.y0 + 20 || y > rect.y1 - 20) continue;
+  // ---- sights, squares and stations: small labels, only where nothing else is written ----------
+  {
+    const size = 5.3 * textScale;
+    const tracking = 0.09;
+    const sorted = [...data.landmarks].sort((a, b) => b.score - a.score || a.name.length - b.name.length);
+    const seen = new Set<string>();
+    for (const l of sorted) {
+      if (stats.landmarks >= 80) break;
+      if (seen.has(l.name)) continue;
+      const [x, y] = proj.f(l.ll);
+      const up = l.name.toLocaleUpperCase();
+      let lines = [up];
+      if (fonts.measure(up, 600, size, tracking) > 62 && up.includes(' ')) {
+        // break at the space nearest to the middle
+        let best = -1;
+        for (let i = 0; i < up.length; i++) if (up[i] === ' ' && (best < 0 || Math.abs(i - up.length / 2) < Math.abs(best - up.length / 2))) best = i;
+        lines = [up.slice(0, best), up.slice(best + 1)];
+      }
+      const w = Math.max(...lines.map((s) => fonts.measure(s, 600, size, tracking)));
+      const h = lines.length * size * 1.18;
+      if (x - w / 2 < rect.x0 + 4 || x + w / 2 > rect.x1 - 4 || y - h / 2 < rect.y0 + 4 || y + h / 2 > rect.y1 - 4) continue;
+      let free = true;
+      for (let px = x - w / 2; px <= x + w / 2 && free; px += 2.5) for (let py = y - h / 2; py <= y + h / 2; py += 2.5) if (occ.blocked(px, py, 1.6)) free = false;
+      if (!free) continue;
+      seen.add(l.name);
+      const y0 = y - h / 2 + size * 0.9;
+      lines.forEach((_, i) => {
+        const ly = y - h / 2 + size * 0.59 + i * size * 1.18;
+        occ.addLine(
+          [
+            [x - w / 2, ly],
+            [x + w / 2, ly],
+          ],
+          size * 0.75,
+          ++owner,
+        );
+      });
       layers.push(
-        `<text x="${fmt(x)}" y="${fmt(y)}" text-anchor="middle" font-size="${size}" font-weight="600" letter-spacing="${fmt(size * 0.22)}" fill="${
-          t.accent
-        }" stroke="${t.bg}" stroke-width="${fmt(size * 0.42)}" stroke-linejoin="round" paint-order="stroke">${escapeXml(p.name.toLocaleUpperCase())}</text>`,
+        `<text text-anchor="middle" font-size="${fmt(size)}" font-weight="600" letter-spacing="${fmt(size * tracking)}" fill="${t.accent}">${lines
+          .map((s, i) => `<tspan x="${fmt(x)}" y="${fmt(y0 + i * size * 1.18)}">${escapeXml(s)}</tspan>`)
+          .join('')}</text>`,
       );
+      stats.landmarks++;
+      stats.characters += up.length;
     }
   }
 

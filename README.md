@@ -12,6 +12,8 @@ download). Built for the AWS "Amplify Your Ideas" competition.
 ## How it works
 
 1. Map data comes from OpenStreetMap through the public Overpass API (or from the bundled Monaco demo).
+   A second public server is asked when the first has not answered after four seconds, and every
+   place is kept in the browser (IndexedDB), so it is fetched only once.
 2. Pieces of the same street are joined into long runs; at forks the straightest continuation wins.
 3. Each run is clipped to the poster, simplified, split where the reading direction would turn
    upside down, and oriented so that the name reads left to right.
@@ -20,7 +22,11 @@ download). Built for the AWS "Amplify Your Ideas" competition.
    browser and in the tests.
 5. Streets are painted from small to large, each on a band in the paper colour, so that a large
    street cuts cleanly through the smaller ones: the weave you see at crossings.
-6. Coastlines are closed into sea polygons along the poster frame (OpenStreetMap keeps the water on
+6. Before a name is written, the space is checked: a street that would run alongside text that is
+   already there is set smaller, or left out if even that does not fit. Crossings are allowed.
+7. Streets without a name become a row of dots (still type, not a line). Districts are written large
+   and pale underneath; sights, squares and stations get a small label where nothing else is written.
+8. Coastlines are closed into sea polygons along the poster frame (OpenStreetMap keeps the water on
    the right-hand side of a coastline).
 
 ## Run it
