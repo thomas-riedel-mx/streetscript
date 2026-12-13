@@ -157,7 +157,7 @@ async function loadPlace() {
       state.dataMinRank = a.minRank;
       if (a.hit) note = ` Loaded in ${seconds(a.ms)} s from the shared library${a.created ? ' (' + ago(a.created) + ')' : ''}.`;
       else note = ` Fetched in ${seconds(a.ms)} s${a.source ? ' from ' + a.source : ''}${a.stored ? ' and added to the shared library: the next visitor gets this place at once' : ''}.`;
-      if (!a.hit) void showLibrary();
+      void showLibrary();
     } else {
       const a = got.value;
       state.data = parseOverpass(a.json as never);

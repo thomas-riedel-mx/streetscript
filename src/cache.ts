@@ -38,7 +38,8 @@ export async function findCached(lon: number, lat: number, widthM: number, minRa
   try {
     const db = await open();
     const now = Date.now();
-    const hits = (await all(db)).filter(
+    const rows = await all(db).finally(() => db.close()); // an open connection would block other tabs
+    const hits = rows.filter(
       (e) =>
         Math.abs(e.lon - lon) < 1e-4 && Math.abs(e.lat - lat) < 1e-4 && e.widthM >= widthM && e.minRank <= minRank && now - e.saved < MAX_AGE_MS,
     );
@@ -62,7 +63,7 @@ export async function saveCached(lon: number, lat: number, widthM: number, minRa
       store.put(entry);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
-    });
+    }).finally(() => db.close());
   } catch {
     /* private mode or a full disk: carry on without the cache */
   }
