@@ -159,7 +159,7 @@ export async function answerMap(q: MapQuestion, acceptsGzip: boolean, deps: Deps
     });
   } catch (err) {
     const timedOut = (err as Error).name === 'AbortError';
-    log(timedOut ? 'upstream_timeout' : 'upstream_failed', { error: String((err as Error).message).slice(0, 200) });
+    log(timedOut ? 'upstream_timeout' : 'upstream_failed', { error: String((err as Error).message).slice(0, 500) });
     return json(timedOut ? 504 : 502, { error: timedOut ? 'map_servers_slow' : 'map_servers_failed' });
   }
 }

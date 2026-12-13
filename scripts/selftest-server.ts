@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { PGlite } from '@electric-sql/pglite';
 import { hedge } from '../src/core/hedge';
-import type { MapAnswer } from '../src/core/mapfetch';
+import { fetchMapData, MapAnswer } from '../src/core/mapfetch';
 import { answerMap, Deps, LIMITS, lowestRankFor, parseQuestion, resetPause, route } from '../server/mapcache';
 import { Entry, MemoryStore, PgStore, Store } from '../server/store';
 
@@ -147,6 +147,47 @@ await rules('postgres', async () => new PgStore(await freshDb()));
   check('postgres: the table itself refuses impossible coordinates', refused);
   await db.query(`insert into public.map_cache (lon, lat, width_m, min_rank, payload, raw_bytes, source, fetch_ms, created_at) values (30, 50, 2900, 3, '\\x00', 1, 't', 1, now() - interval '31 days')`);
   check('postgres: an entry older than 30 days is not served', (await new PgStore(db).find(30, 50, 2900, 3)) === null);
+}
+
+// --- asking the public map servers ---------------------------------------------------------------
+{
+  const realFetch = globalThis.fetch;
+  const seen: string[] = [];
+  const stub = (plan: Record<string, (n: number) => Response | Promise<Response>>) => {
+    const count: Record<string, number> = {};
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const host = new URL(url).host;
+      count[host] = (count[host] ?? 0) + 1;
+      seen.push(host + '#' + count[host] + (new Headers(init?.headers).get('user-agent') ? ' ua' : ''));
+      return plan[host](count[host]);
+    }) as never;
+  };
+  const good = () => new Response(JSON.stringify({ elements: [{ type: 'node', id: 1 }] }), { headers: { 'content-type': 'application/json' } });
+  const page = () => new Response('<?xml version="1.0"?><html>busy</html>', { status: 200 });
+  const servers = ['https://one.example/api', 'https://two.example/api'];
+  const quick = { servers, hedgeMs: 40, retryPauseMs: 20 };
+  const box: [number, number, number, number] = [8.6, 49.4, 8.7, 49.5];
+
+  stub({ 'one.example': () => new Response('busy', { status: 429 }), 'two.example': () => good() });
+  const a = await fetchMapData(box, 3, undefined, { 'User-Agent': 'test' }, quick);
+  check('map servers: when the first refuses, the second is asked at once', a.server === 'two.example' && seen.join() === 'one.example#1 ua,two.example#1 ua', seen.join());
+
+  seen.length = 0;
+  stub({ 'one.example': (n) => (n === 1 ? new Response('busy', { status: 504 }) : good()), 'two.example': () => page() });
+  const b = await fetchMapData(box, 3, undefined, {}, quick);
+  check('map servers: when all fail, they are asked a second time and a recovered server answers', b.server === 'one.example' && seen.length === 3, seen.join());
+
+  seen.length = 0;
+  stub({ 'one.example': () => new Response('busy', { status: 504 }), 'two.example': () => page() });
+  let message = '';
+  await fetchMapData(box, 3, undefined, {}, quick).catch((e) => (message = e.message));
+  check('map servers: after two rounds the error names every server and its reason', seen.length === 4 && message.includes('one.example: status 504') && message.includes('two.example: an error page'), message);
+
+  seen.length = 0;
+  stub({ 'one.example': () => new Promise<Response>((r) => setTimeout(() => r(good()), 120)), 'two.example': () => good() });
+  const c = await fetchMapData(box, 3, undefined, {}, quick);
+  check('map servers: a slow first server is overtaken by the second', c.server === 'two.example');
+  globalThis.fetch = realFetch;
 }
 
 // --- routing -------------------------------------------------------------------------------------
