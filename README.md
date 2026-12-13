@@ -32,7 +32,7 @@ download). Built for the AWS "Amplify Your Ideas" competition.
 ## The shared library
 
 Map data for a place nobody has drawn before comes from the public OpenStreetMap servers and takes
-10 to 40 seconds. So every place is fetched once and kept for all visitors:
+between 3 and 40 seconds, depending on how busy they are. So every place is fetched once and kept for all visitors:
 
 - `server/` is a small Node.js server behind `/api`, hosted by AWS Amplify next to the static site.
   `GET /api/map?lon=&lat=&w=&rank=` answers from the library, or fetches the place itself, stores it
@@ -44,7 +44,7 @@ Map data for a place nobody has drawn before comes from the public OpenStreetMap
 - The server refuses questions the app itself would never ask, fetches at most 90 new places per
   hour, and drops the entries unused for longest when the library reaches 400 MB.
 - The browser never depends on it. It keeps its own copy of the places it has drawn, and when the
-  library fails or needs longer than 12 seconds it asks the public servers itself, as before.
+  library fails or needs longer than 8 seconds it asks the public servers itself, as before.
 
 ## Run it
 

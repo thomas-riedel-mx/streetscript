@@ -51,7 +51,7 @@ function coords(lat: number, lon: number): string {
 }
 
 /** How long the shared library may take before the browser also asks the public map servers itself. */
-const SHARED_PATIENCE_MS = 12000;
+const SHARED_PATIENCE_MS = 8000;
 const seconds = (ms: number) => (ms < 9500 ? (ms / 1000).toFixed(1) : (ms / 1000).toFixed(0));
 function ago(d: Date): string {
   const days = Math.floor((Date.now() - d.getTime()) / 86400e3);
@@ -140,7 +140,7 @@ async function loadPlace() {
       say(status.textContent + ' Loaded from this browser, no download needed.');
       return;
     }
-    say('Fetching the streets … a place nobody has drawn before takes 10 to 40 seconds, every later visit is immediate.');
+    say('Fetching the streets … a place nobody has drawn before takes a few seconds, sometimes half a minute; every later visit is immediate.');
     // The shared library on the app's server first. It fetches a new place itself and keeps it for everyone.
     // When it fails, or after SHARED_PATIENCE_MS without an answer, the browser asks the public servers too.
     const got = await hedge(
