@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Streetscript — your town, written in its own street names</title>
+    <meta name="description" content="Type any town and get a poster on which every street is drawn with its own name. Free, no account, vector download." />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="panel">
+        <header>
+          <h1>Streetscript</h1>
+          <p class="lede">Your town, written in its own street names. No lines are drawn: every street, park and shore on the poster is made of the letters of its name.</p>
+        </header>
+
+        <form id="search" class="block">
+          <label for="q">Find a place</label>
+          <div class="row">
+            <input id="q" type="search" placeholder="Town, district or address" autocomplete="off" />
+            <button type="submit">Search</button>
+          </div>
+          <ul id="hits" class="hits" hidden></ul>
+        </form>
+
+        <div class="block">
+          <label for="width">Area shown: <output id="widthOut"></output></label>
+          <input id="width" type="range" min="1200" max="8000" step="100" value="2900" />
+          <div class="row">
+            <button id="draw" type="button" class="primary">Draw this place</button>
+            <button id="demo" type="button">Monaco demo</button>
+          </div>
+        </div>
+
+        <div class="block">
+          <label>Colours</label>
+          <div id="themes" class="chips"></div>
+        </div>
+
+        <div class="block grid">
+          <div>
+            <label for="title">Title</label>
+            <input id="title" type="text" />
+          </div>
+          <div>
+            <label for="subtitle">Line below</label>
+            <input id="subtitle" type="text" />
+          </div>
+          <div>
+            <label for="sea">Written in the sea</label>
+            <input id="sea" type="text" placeholder="for example: Mediterranean Sea" />
+          </div>
+          <div>
+            <label for="detail">Small streets</label>
+            <select id="detail">
+              <option value="-1">Fewer</option>
+              <option value="0" selected>Automatic</option>
+              <option value="1">More</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="block">
+          <label for="scale">Letter size: <output id="scaleOut"></output></label>
+          <input id="scale" type="range" min="0.7" max="1.5" step="0.05" value="1" />
+        </div>
+
+        <div class="block">
+          <label>Download</label>
+          <div class="row">
+            <button id="svg" type="button">Vector (SVG)</button>
+            <button id="png" type="button">Image (PNG)</button>
+          </div>
+        </div>
+
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+        <footer>
+          Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, available under the Open Database License.
+        </footer>
+      </aside>
+      <main class="stage">
+        <div id="poster" class="poster" aria-label="Poster preview"></div>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

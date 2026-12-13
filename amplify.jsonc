@@ -1,0 +1,9 @@
+{
+  // AWS Amplify Gen 3: a static Vite build, no backend yet
+  "name": "streetscript",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npm run build",
+    "output_directory": "dist"
+  }
+}
