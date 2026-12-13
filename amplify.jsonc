@@ -8,5 +8,11 @@
     "output_directory": ".amplify"
   },
   // The shared map library: one table, see migrations/. Only the server code reads and writes it.
-  "backend": {}
+  "backend": {
+    // The app has no user accounts, so sign-up and sign-in are switched off.
+    "auth": {
+      "appName": "Streetscript",
+      "emailAndPassword": { "enabled": false }
+    }
+  }
 }
