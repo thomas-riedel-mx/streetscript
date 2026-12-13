@@ -6,14 +6,20 @@ Streetscript draws a poster of any place on which no lines are drawn at all: eve
 name repeated along the street, parks and lakes are filled with their names, and the sea is written
 in the sea. The result is a vector file you can print at any size.
 
-Status: working prototype (drawing core, demo city, place search, three colour themes, SVG and PNG
-download). Built for the AWS "Amplify Your Ideas" competition.
+**Live app:** https://streetscript.amplify.app
+
+Made for the AWS **Amplify Your Ideas** competition · `#AWSAmplifyCompetition` · category
+`#personal-expression`. It runs on the new AWS Amplify (Gen 3) on the free Basic plan: static site,
+a small server behind `/api`, and a managed Postgres backend.
+
+- How the Amplify skill of the AWS Agent Toolkit was installed and used: [docs/AGENT_TOOLKIT.md](docs/AGENT_TOOLKIT.md)
+- What it costs to run: [Cost](#cost)
 
 ## How it works
 
 1. Map data comes from OpenStreetMap through the public Overpass API (or from the bundled Monaco demo).
-   A second public server is asked when the first has not answered after four seconds, and every
-   place is kept in the browser (IndexedDB), so it is fetched only once.
+   Every place is fetched once and then kept, for all visitors in the shared library (below) and
+   for the visitor in the browser (IndexedDB).
 2. Pieces of the same street are joined into long runs; at forks the straightest continuation wins.
 3. Each run is clipped to the poster, simplified, split where the reading direction would turn
    upside down, and oriented so that the name reads left to right.
@@ -59,6 +65,23 @@ npm run build      # site into dist/, server into build/server.mjs
 Deploying to AWS Amplify (`aws amplifygen3 deploy`) builds both, packages them with
 `@aws-amplifygen3/adapter-nodejs` and applies the migration. Locally `npm run dev` has no `/api`,
 so the app goes straight to the public map servers.
+
+## Cost
+
+Nothing, as long as the app stays inside the free Basic plan of AWS Amplify. The plan has no
+overage: when an allowance is used up, Amplify pauses that part instead of sending a bill
+([Amplify pricing](https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html), read on
+13 December 2026). What that means for this app:
+
+- The backend is paused after 7 days without use, or when its monthly compute allowance or 1 GiB
+  of storage per database is reached. The app then keeps working without the shared library.
+  The library is capped at 400 MB by the server.
+- The site itself stops being served for the rest of the month after 100 GB or 1 million requests.
+- Builds and the `/api` server share 5 vCPU-hours a month; answering from the library takes
+  the server about 15 milliseconds.
+
+Map data and place search come from volunteer-run OpenStreetMap services at no charge. The shared
+library exists to ask them as rarely as possible.
 
 ## Data and licences
 
