@@ -7,7 +7,9 @@ import { mapAspect, mapRect, minRankFor, renderPoster, RenderStats, THEMES, Them
 import { FontSet } from './core/text';
 import { findCached, saveCached } from './cache';
 import { loadFonts } from './fonts';
+import { hedge } from './core/hedge';
 import { fetchMapData, PlaceHit, searchPlace } from './services';
+import { fetchShared, fetchStats } from './shared';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -46,6 +48,18 @@ function say(text: string, error = false) {
 function coords(lat: number, lon: number): string {
   const f = (v: number, pos: string, neg: string) => `${Math.abs(v).toFixed(4)}° ${v >= 0 ? pos : neg}`;
   return `${f(lat, 'N', 'S')} · ${f(lon, 'E', 'W')}`;
+}
+
+/** How long the shared library may take before the browser also asks the public map servers itself. */
+const SHARED_PATIENCE_MS = 12000;
+const seconds = (ms: number) => (ms < 9500 ? (ms / 1000).toFixed(1) : (ms / 1000).toFixed(0));
+function ago(d: Date): string {
+  const days = Math.floor((Date.now() - d.getTime()) / 86400e3);
+  return days <= 0 ? 'first drawn today' : days === 1 ? 'first drawn yesterday' : `first drawn ${days} days ago`;
+}
+async function showLibrary() {
+  const s = await fetchStats();
+  $('library').textContent = s ? `Shared library: ${s.places.toLocaleString('en')} ${s.places === 1 ? 'place' : 'places'} drawn so far, reused ${s.hits.toLocaleString('en')} times. ` : '';
 }
 
 /** The smallest street class needed for an area of this width with the chosen detail setting. */
@@ -126,14 +140,34 @@ async function loadPlace() {
       say(status.textContent + ' Loaded from this browser, no download needed.');
       return;
     }
-    say('Fetching the streets from OpenStreetMap … the public map servers usually need 10 to 40 seconds.');
-    const answer = await fetchMapData(bbox, rank, running.signal);
-    state.data = parseOverpass(answer.json as never);
-    state.dataWidthM = state.widthM;
-    state.dataMinRank = rank;
-    void saveCached(state.lon, state.lat, state.widthM, rank, state.data);
+    say('Fetching the streets … a place nobody has drawn before takes 10 to 40 seconds, every later visit is immediate.');
+    // The shared library on the app's server first. It fetches a new place itself and keeps it for everyone.
+    // When it fails, or after SHARED_PATIENCE_MS without an answer, the browser asks the public servers too.
+    const got = await hedge(
+      (signal) => fetchShared(state.lon, state.lat, state.widthM, rank, signal),
+      (signal) => fetchMapData(bbox, rank, signal),
+      SHARED_PATIENCE_MS,
+      running.signal,
+    );
+    let note: string;
+    if (got.from === 'first') {
+      const a = got.value;
+      state.data = parseOverpass(a.json as never);
+      state.dataWidthM = a.widthM;
+      state.dataMinRank = a.minRank;
+      if (a.hit) note = ` Loaded in ${seconds(a.ms)} s from the shared library${a.created ? ' (' + ago(a.created) + ')' : ''}.`;
+      else note = ` Fetched in ${seconds(a.ms)} s${a.source ? ' from ' + a.source : ''}${a.stored ? ' and added to the shared library: the next visitor gets this place at once' : ''}.`;
+      if (!a.hit) void showLibrary();
+    } else {
+      const a = got.value;
+      state.data = parseOverpass(a.json as never);
+      state.dataWidthM = state.widthM;
+      state.dataMinRank = rank;
+      note = ` Fetched in ${seconds(a.ms)} s from ${a.server}.`;
+    }
+    void saveCached(state.lon, state.lat, state.dataWidthM, state.dataMinRank, state.data);
     draw();
-    say(status.textContent + ` Fetched in ${(answer.ms / 1000).toFixed(0)} s from ${answer.server}.`);
+    say(status.textContent + note);
   } catch (err) {
     if ((err as Error).name !== 'AbortError')
       say('The map data could not be fetched (' + (err as Error).message + '). The public map servers are sometimes busy; please try again in a moment.', true);
@@ -271,6 +305,7 @@ async function start() {
     else draw();
   });
 
+  void showLibrary();
   await loadDemo();
 }
 

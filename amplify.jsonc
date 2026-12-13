@@ -1,9 +1,12 @@
 {
-  // AWS Amplify Gen 3: a static Vite build, no backend yet
+  // AWS Amplify Gen 3: a static Vite site, a small Node.js server behind /api, and a Postgres backend.
   "name": "streetscript",
   "deploy": {
     "install": "npm ci",
-    "build": "npm run build",
-    "output_directory": "dist"
-  }
+    // runs "npm run build" (site into dist/, server into build/server.mjs), then packages both
+    "build": "npx adapter-nodejs build --entrypoint build/server.mjs --route /api --static-dir dist",
+    "output_directory": ".amplify"
+  },
+  // The shared map library: one table, see migrations/. Only the server code reads and writes it.
+  "backend": {}
 }

@@ -29,13 +29,38 @@ download). Built for the AWS "Amplify Your Ideas" competition.
 8. Coastlines are closed into sea polygons along the poster frame (OpenStreetMap keeps the water on
    the right-hand side of a coastline).
 
+## The shared library
+
+Map data for a place nobody has drawn before comes from the public OpenStreetMap servers and takes
+10 to 40 seconds. So every place is fetched once and kept for all visitors:
+
+- `server/` is a small Node.js server behind `/api`, hosted by AWS Amplify next to the static site.
+  `GET /api/map?lon=&lat=&w=&rank=` answers from the library, or fetches the place itself, stores it
+  and answers. `GET /api/stats` gives the size of the library.
+- The library is one table in the app's Amplify backend (managed PostgreSQL), created by the file in
+  `migrations/`. Row level security is on and the table has no grant and no policy: the public Data
+  API cannot read or change it, only the server code can. The server logs in without a stored
+  password; the platform signs the login.
+- The server refuses questions the app itself would never ask, fetches at most 90 new places per
+  hour, and drops the entries unused for longest when the library reaches 400 MB.
+- The browser never depends on it. It keeps its own copy of the places it has drawn, and when the
+  library fails or needs longer than 12 seconds it asks the public servers itself, as before.
+
 ## Run it
 
 ```
 npm install
 npm run dev        # the app on http://localhost:5173
-npm test           # checks of the drawing core against the demo city
+npm test           # checks of the drawing core, the server rules and the SQL (in-process PostgreSQL)
 npm run render:demo   # writes out/demo-<theme>.svg
+npm run build      # site into dist/, server into build/server.mjs
+```
+
+Deploying to AWS Amplify (`aws amplifygen3 deploy`) builds both, packages them with
+`@aws-amplifygen3/adapter-nodejs` and applies the migration. Locally `npm run dev` has no `/api`,
+so the app goes straight to the public map servers.
+
+```
 ```
 
 ## Data and licences
