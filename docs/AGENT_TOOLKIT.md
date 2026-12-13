@@ -1,8 +1,7 @@
 # The Amplify skill of the AWS Agent Toolkit: installed and used
 
-Streetscript was written and deployed by an AI coding agent (Claude, by Anthropic) working for the
-repository owner. The agent followed the `aws-amplify` skill of the
-[Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws) from the first deployment on.
+Streetscript was built with an AI coding agent (Claude), which followed the `aws-amplify` skill of
+the [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws) from the first deployment on.
 This page states exactly what was installed where, and what the skill was used for.
 
 ## Installed
