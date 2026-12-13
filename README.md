@@ -60,9 +60,6 @@ Deploying to AWS Amplify (`aws amplifygen3 deploy`) builds both, packages them w
 `@aws-amplifygen3/adapter-nodejs` and applies the migration. Locally `npm run dev` has no `/api`,
 so the app goes straight to the public map servers.
 
-```
-```
-
 ## Data and licences
 
 - Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
