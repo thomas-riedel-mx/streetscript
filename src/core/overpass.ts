@@ -111,6 +111,31 @@ function landmarkScore(t: Tags): number {
   return 0;
 }
 
+// The poster typeface has Latin letters only. A name in another script (Japanese, Greek, Cyrillic,
+// Arabic …) would be drawn with a fallback font whose widths the layout cannot measure. OpenStreetMap
+// often carries a Latin version of such a name, so that one is used when there is one.
+const NOT_LATIN = /[^\u0000-\u024F\u1E00-\u1EFF\u2000-\u206F\u20A0-\u20BF]/;
+const LATIN_KEYS = ['name:en', 'int_name'];
+
+/** The name to write on the poster: the local name, or its Latin version when the local one is in another script. */
+export function displayName(t: Tags): string {
+  const name = (t.name ?? '').trim();
+  if (!name || !NOT_LATIN.test(name)) return name;
+  const usable = (v: string | undefined) => (v && v.trim() && !NOT_LATIN.test(v) ? v.trim() : '');
+  for (const k of LATIN_KEYS) {
+    const v = usable(t[k]);
+    if (v) return v;
+  }
+  // transliterations: name:ja-Latn, name:sr-Latn, name:ja_rm, name:zh_pinyin, name:ko_rm …
+  for (const k of Object.keys(t).sort()) {
+    if (/^name:[a-z]{2,3}([-_]Latn|_rm|_pinyin)$/.test(k)) {
+      const v = usable(t[k]);
+      if (v) return v;
+    }
+  }
+  return name;
+}
+
 const isClosed = (pts: P[]) => pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1];
 
 export function parseOverpass(json: { elements: OsmElement[] }): MapData {
@@ -121,12 +146,12 @@ export function parseOverpass(json: { elements: OsmElement[] }): MapData {
     const at = el.center ?? (el.type === 'node' && el.lon !== undefined && el.lat !== undefined ? { lon: el.lon, lat: el.lat } : null);
     if (at && t.name && !el.geometry && !el.members) {
       const score = landmarkScore(t);
-      if (score) data.landmarks.push({ name: t.name.trim(), score, ll: [at.lon, at.lat] });
+      if (score) data.landmarks.push({ name: displayName(t), score, ll: [at.lon, at.lat] });
       if (el.type !== 'node') continue;
     }
     if (el.type === 'node') {
       if (t.place && t.name && el.lon !== undefined && el.lat !== undefined) {
-        data.places.push({ name: t.name, kind: t.place, ll: [el.lon, el.lat] });
+        data.places.push({ name: displayName(t), kind: t.place, ll: [el.lon, el.lat] });
       }
       continue;
     }
@@ -139,7 +164,7 @@ export function parseOverpass(json: { elements: OsmElement[] }): MapData {
       }
       if (t.highway && ROAD_RANK[t.highway] !== undefined && t.area !== 'yes') {
         data.roads.push({
-          name: (t.name ?? '').trim(),
+          name: displayName(t),
           cls: t.highway,
           rank: ROAD_RANK[t.highway],
           tunnel: t.tunnel === 'yes' || t.tunnel === 'building_passage',
@@ -148,7 +173,7 @@ export function parseOverpass(json: { elements: OsmElement[] }): MapData {
         continue;
       }
       if (t.waterway === 'river' || t.waterway === 'stream' || t.waterway === 'canal') {
-        if (t.tunnel !== 'yes' && t.tunnel !== 'culvert') data.waterLines.push({ name: (t.name ?? '').trim(), kind: t.waterway, pts });
+        if (t.tunnel !== 'yes' && t.tunnel !== 'culvert') data.waterLines.push({ name: displayName(t), kind: t.waterway, pts });
         continue;
       }
       if (t.railway === 'rail' && t.tunnel !== 'yes') {
@@ -156,7 +181,7 @@ export function parseOverpass(json: { elements: OsmElement[] }): MapData {
         continue;
       }
       const kind = areaKind(t);
-      if (kind && isClosed(pts)) data.areas.push({ kind, name: (t.name ?? '').trim(), rings: [pts] });
+      if (kind && isClosed(pts)) data.areas.push({ kind, name: displayName(t), rings: [pts] });
       continue;
     }
     if (el.type === 'relation') {
@@ -171,7 +196,7 @@ export function parseOverpass(json: { elements: OsmElement[] }): MapData {
         (m.role === 'inner' ? inner : outer).push(pts);
       }
       const rings = [...stitchLines(outer, true), ...stitchLines(inner, true)].filter(isClosedLoose);
-      if (rings.length) data.areas.push({ kind, name: (t.name ?? '').trim(), rings });
+      if (rings.length) data.areas.push({ kind, name: displayName(t), rings });
     }
   }
   return data;

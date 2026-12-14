@@ -1,7 +1,7 @@
 // Checks the drawing core against the bundled demo city. Run with: npm test
 import { readFileSync } from 'node:fs';
 import { bboxAround, clipPolyline, readableParts, roundedPath, seaPolygons, signedArea, stitchLines, P } from '../src/core/geom';
-import { MapData, overpassQuery, parseOverpass } from '../src/core/overpass';
+import { MapData, displayName, overpassQuery, parseOverpass } from '../src/core/overpass';
 import { mapAspect, mapRect, renderPoster, THEMES } from '../src/core/render';
 import { loadFonts } from './node-fonts';
 
@@ -99,6 +99,19 @@ for (const theme of THEMES) {
   const q1 = overpassQuery([1, 2, 3, 4], 1);
   check('query: box is south,west,north,east', q5.includes('[bbox:2.00000,1.00000,4.00000,3.00000]'));
   check('query: footpaths are only asked for when they will be drawn', !q5.includes('footway') && q1.includes('footway'));
+}
+
+// names in other scripts
+check('a Latin name is kept as it is, accents included', displayName({ name: 'Rue Grimaldi', 'name:en': 'Grimaldi Street' }) === 'Rue Grimaldi' && displayName({ name: 'Calle de Alcalá' }) === 'Calle de Alcalá' && displayName({ name: 'Đường Lê Lợi' }) === 'Đường Lê Lợi');
+check('a Japanese name is replaced by its English version', displayName({ name: '四条通', 'name:en': 'Shijo-dori', 'name:ja-Latn': 'Shijō-dōri' }) === 'Shijo-dori');
+check('without an English version the international name is used', displayName({ name: 'Тверская улица', int_name: 'Tverskaya Street' }) === 'Tverskaya Street');
+check('without either a transliteration is used', displayName({ name: '四条通', 'name:ja-Latn': 'Shijō-dōri' }) === 'Shijō-dōri' && displayName({ name: '四条通', 'name:ja_rm': 'Shijō-dōri' }) === 'Shijō-dōri');
+check('a version that is itself not Latin is skipped', displayName({ name: 'Οδός Ερμού', 'name:en': 'Ερμού', int_name: 'Ermou' }) === 'Ermou');
+check('a name with no Latin version stays as it is', displayName({ name: '四条通', 'name:ko': '시조도리' }) === '四条通');
+check('an empty or missing name stays empty', displayName({}) === '' && displayName({ name: '  ' }) === '');
+{
+  const p = parseOverpass({ elements: [{ type: 'way', id: 1, tags: { highway: 'primary', name: '四条通', 'name:en': 'Shijo-dori' }, geometry: [{ lat: 35, lon: 135.7 }, { lat: 35, lon: 135.71 }] }] } as never);
+  check('the map layers carry the Latin version of a street name', p.roads.length === 1 && p.roads[0].name === 'Shijo-dori', p.roads.map((r) => r.name).join(','));
 }
 
 // sea share of the Monaco frame, measured on the polygons themselves

@@ -96,7 +96,12 @@ function syncOutputs() {
   $('scaleOut').textContent = Math.round(Number(scale.value) * 100) + ' %';
 }
 
-async function loadDemo() {
+/** On a narrow screen the poster sits above the controls; bring it back into view after a new drawing. */
+function revealPoster() {
+  if (window.matchMedia('(max-width: 860px)').matches) poster.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function loadDemo(reveal = false) {
   say('Loading the Monaco demo …');
   poster.classList.add('busy');
   try {
@@ -113,6 +118,7 @@ async function loadDemo() {
     sea.value = DEMO.sea;
     syncOutputs();
     draw();
+    if (reveal) revealPoster();
   } catch (err) {
     say('The demo could not be loaded: ' + (err as Error).message, true);
   } finally {
@@ -130,6 +136,8 @@ async function loadPlace() {
   const rank = neededRank(state.widthM);
   poster.classList.add('busy');
   drawButton.disabled = true;
+  const drawLabel = drawButton.textContent;
+  drawButton.textContent = 'Fetching …';
   try {
     const cached = await findCached(state.lon, state.lat, state.widthM, rank);
     if (cached) {
@@ -138,6 +146,7 @@ async function loadPlace() {
       state.dataMinRank = cached.minRank;
       draw();
       say(status.textContent + ' Loaded from this browser, no download needed.');
+      revealPoster();
       return;
     }
     say('Fetching the streets … a place nobody has drawn before takes a few seconds, sometimes half a minute; every later visit is immediate.');
@@ -168,12 +177,14 @@ async function loadPlace() {
     void saveCached(state.lon, state.lat, state.dataWidthM, state.dataMinRank, state.data);
     draw();
     say(status.textContent + note);
+    revealPoster();
   } catch (err) {
     if ((err as Error).name !== 'AbortError')
       say('The map data could not be fetched (' + (err as Error).message + '). The public map servers are sometimes busy; please try again in a moment.', true);
   } finally {
     poster.classList.remove('busy');
     drawButton.disabled = false;
+    drawButton.textContent = drawLabel;
   }
 }
 
@@ -280,7 +291,7 @@ async function start() {
   });
 
   $('draw').addEventListener('click', () => void loadPlace());
-  $('demo').addEventListener('click', () => void loadDemo());
+  $('demo').addEventListener('click', () => void loadDemo(true));
   $('svg').addEventListener('click', () => {
     if (state.svg) download(fileBase() + '-streetscript.svg', new Blob([state.svg], { type: 'image/svg+xml' }));
   });

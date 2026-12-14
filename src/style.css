@@ -45,6 +45,10 @@ footer a { color: inherit; }
 @media (max-width: 860px) {
   .app { grid-template-columns: 1fr; }
   .panel { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
-  .stage { padding: 16px; }
+  .stage { padding: 12px 12px 4px; order: -1; }
   .poster { width: 100%; }
+  /* touch: targets of at least 44 px, and 16 px text in fields so that phones do not zoom in on focus */
+  button, select, input[type='text'], input[type='search'] { min-height: 44px; }
+  input[type='text'], input[type='search'], select { font-size: 16px; }
+  input[type='range'] { height: 28px; }
 }
