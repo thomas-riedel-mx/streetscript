@@ -114,6 +114,14 @@ check('an empty or missing name stays empty', displayName({}) === '' && displayN
   check('the map layers carry the Latin version of a street name', p.roads.length === 1 && p.roads[0].name === 'Shijo-dori', p.roads.map((r) => r.name).join(','));
 }
 
+{
+  const { hitFrom } = await import('../src/services');
+  const kyoto = hitFrom({ display_name: '京都市, 京都府, 日本', name: '京都市', namedetails: { name: '京都市', 'name:en': 'Kyoto' }, lon: '135.7', lat: '35.0' });
+  check('a place found under a name in another script gets a Latin poster title', kyoto.name === 'Kyoto' && kyoto.label.startsWith('Kyoto · 京都市'), kyoto.label);
+  const lyon = hitFrom({ display_name: 'Lyon, Métropole de Lyon, France', name: 'Lyon', namedetails: null, lon: '4.8', lat: '45.7' });
+  check('a place with a Latin name keeps name and label', lyon.name === 'Lyon' && lyon.label === 'Lyon, Métropole de Lyon, France');
+}
+
 // sea share of the Monaco frame, measured on the polygons themselves
 {
   const r = mapRect();
