@@ -8,6 +8,10 @@ in the sea. The result is a vector file you can print at any size.
 
 **Live app:** https://streetscript.amplify.app
 
+**Demo video (1:50):** https://youtu.be/lB83q0mEIH8
+
+**Competition entry with the write-up:** https://builder.aws.com/project/3NRE5z58WyhGUFjkvGXOkbPqJkm/streetscript-a-city-poster-with-no-lines-on-it-only-street-names
+
 Made for the AWS **Amplify Your Ideas** competition · `#AWSAmplifyCompetition` · category
 `#personal-expression`. It runs on the new AWS Amplify (Gen 3) on the free Basic plan: static site,
 a small server behind `/api`, and a managed Postgres backend.
